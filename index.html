@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>حاسبة المصروفات الشهرية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <div class="container">
+    <header class="hero">
+      <div>
+        <span class="badge">لوحة تحكم مالية ذكية</span>
+        <h1>حاسبة المصروفات الشهرية</h1>
+        <p>تتبع ميزانيتك، عدّل بنود الصرف بسهولة، وراقب استهلاكك لحظة بلحظة.</p>
+      </div>
+      <form class="budget-box" action="{{ url_for('update_budget') }}" method="POST">
+        <label for="budget">الميزانية الشهرية</label>
+        <div class="budget-row">
+          <input id="budget" type="number" step="0.01" min="0" name="budget" value="{{ budget }}" required />
+          <button type="submit" class="btn btn-primary">تحديث</button>
+        </div>
+      </form>
+    </header>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span>إجمالي المصروف</span>
+        <strong class="danger">{{ "%.2f"|format(total_spent) }}</strong>
+      </div>
+      <div class="stat-card">
+        <span>المتبقي من الميزانية</span>
+        <strong class="{{ 'success' if remaining >= 0 else 'danger' }}">{{ "%.2f"|format(remaining) }}</strong>
+      </div>
+      <div class="stat-card">
+        <span>نسبة الاستهلاك</span>
+        <strong>{{ usage_percent }}%</strong>
+      </div>
+      <div class="stat-card">
+        <span>عدد العمليات</span>
+        <strong>{{ all_items_count }}</strong>
+      </div>
+    </section>
+
+    <section class="panel progress-panel">
+      <div class="progress-head">
+        <span>مؤشر الصرف الشهري</span>
+        <span>{{ usage_percent }}% من {{ "%.2f"|format(budget) }}</span>
+      </div>
+      <div class="progress-track">
+        <div
+          class="progress-fill {{ 'warn' if usage_percent >= 75 and usage_percent < 100 else ('over' if usage_percent >= 100 else '') }}"
+          data-width="{{ usage_percent }}">
+        </div>
+      </div>
+    </section>
+
+    {% if categories_totals %}
+    <section class="panel">
+      <h2 class="section-title">توزيع المصروفات حسب الفئة</h2>
+      <div class="chips">
+        {% for cat, val in categories_totals.items() %}
+          <div class="chip"><span>{{ cat }}</span><strong>{{ "%.2f"|format(val) }}</strong></div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2 class="section-title">إضافة بند صرف جديد</h2>
+      <form class="form-grid" action="{{ url_for('add_expense') }}" method="POST">
+        <input type="text" name="title" placeholder="اسم البند (مثال: اشتراك إنترنت، بقالة)" required />
+        <input type="number" step="0.01" min="0.01" name="amount" placeholder="المبلغ" required />
+        <select name="category">
+          <option value="سكن وفواتير">سكن وفواتير</option>
+          <option value="طعام وشراب">طعام وشراب</option>
+          <option value="مواصلات">مواصلات</option>
+          <option value="تعليم وتطوير">تعليم وتطوير</option>
+          <option value="ترفيه">ترفيه</option>
+          <option value="أخرى" selected>أخرى</option>
+        </select>
+        <input type="date" name="date" />
+        <input type="text" name="note" placeholder="ملاحظة مختصرة (اختياري)" class="span-2" />
+        <button type="submit" class="btn btn-primary span-2">+ إضافة إلى السجل</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="table-header">
+        <h2 class="section-title">سجل المصروفات</h2>
+        <div class="filter-actions">
+          <form method="GET" action="{{ url_for('index') }}">
+            <select name="category" onchange="this.form.submit()">
+              {% for c in ["الكل", "سكن وفواتير", "طعام وشراب", "مواصلات", "تعليم وتطوير", "ترفيه", "أخرى"] %}
+                <option value="{{ c }}" {% if selected_category == c %}selected{% endif %}>{{ c }}</option>
+              {% endfor %}
+            </select>
+          </form>
+          <a href="{{ url_for('export_json') }}" target="_blank" class="btn btn-ghost">تصدير JSON</a>
+        </div>
+      </div>
+
+      {% if items %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>البند</th>
+              <th>الفئة</th>
+              <th>التاريخ</th>
+              <th>المبلغ</th>
+              <th>ملاحظة</th>
+              <th>إجراءات</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in items %}
+            <tr>
+              <td><strong>{{ item.title }}</strong></td>
+              <td><span class="tag">{{ item.category }}</span></td>
+              <td>{{ item.date or "—" }}</td>
+              <td class="amount-col">{{ "%.2f"|format(item.amount) }}</td>
+              <td class="note-col">{{ item.note or "—" }}</td>
+              <td class="actions-col">
+                <button
+                  type="button"
+                  class="btn btn-edit"
+                  onclick="openEditModal('{{ item.id }}', '{{ item.title }}', '{{ item.amount }}', '{{ item.category }}', '{{ item.date }}', '{{ item.note }}')">
+                  تعديل
+                </button>
+                <form action="{{ url_for('delete_expense', item_id=item.id) }}" method="POST" class="inline-form">
+                  <button type="submit" class="btn btn-delete">حذف</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="empty-state">لا توجد مصروفات مسجلة ضمن هذا الفلتر حالياً.</p>
+      {% endif %}
+    </section>
+
+    <footer class="footer">
+      <p class="author">اعداد المتدرب عبدالله</p>
+      <p class="quote">«الانضباط المالي اليوم هو حريتك وراحة بالك غداً — استمر خطوة بخطوة.»</p>
+    </footer>
+  </div>
+
+  <div id="editModal" class="modal hidden" onclick="if(event.target===this) closeEditModal()">
+    <div class="modal-card">
+      <h3>تعديل المصروف</h3>
+      <form id="editForm" method="POST" class="modal-form">
+        <label for="editTitle">اسم البند</label>
+        <input id="editTitle" type="text" name="title" required />
+
+        <label for="editAmount">المبلغ</label>
+        <input id="editAmount" type="number" step="0.01" min="0.01" name="amount" required />
+
+        <label for="editCategory">الفئة</label>
+        <select id="editCategory" name="category">
+          <option value="سكن وفواتير">سكن وفواتير</option>
+          <option value="طعام وشراب">طعام وشراب</option>
+          <option value="مواصلات">مواصلات</option>
+          <option value="تعليم وتطوير">تعليم وتطوير</option>
+          <option value="ترفيه">ترفيه</option>
+          <option value="أخرى">أخرى</option>
+        </select>
+
+        <label for="editDate">التاريخ</label>
+        <input id="editDate" type="date" name="date" />
+
+        <label for="editNote">ملاحظة</label>
+        <input id="editNote" type="text" name="note" />
+
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+          <button type="button" class="btn btn-ghost" onclick="closeEditModal()">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll(".progress-fill[data-width]").forEach((el) => {
+      const w = parseFloat(el.dataset.width || "0");
+      el.style.width = `${Math.max(0, Math.min(w, 100))}%`;
+    });
+
+    function openEditModal(id, title, amount, category, date, note) {
+      document.getElementById("editForm").action = `/edit/${id}`;
+      document.getElementById("editTitle").value = title;
+      document.getElementById("editAmount").value = amount;
+      document.getElementById("editCategory").value = category;
+      document.getElementById("editDate").value = date;
+      document.getElementById("editNote").value = note;
+      document.getElementById("editModal").classList.remove("hidden");
+    }
+
+    function closeEditModal() {
+      document.getElementById("editModal").classList.add("hidden");
+    }
+  </script>
+</body>
+</html>
